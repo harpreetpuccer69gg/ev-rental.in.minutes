@@ -346,6 +346,13 @@ function showForgotPassword() {
 
 function backToLogin() { switchTab('login'); }
 
+function showMsg(id, msg, type) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerText = msg;
+  el.className = 'msg ' + type;
+}
+
 async function doForgotPassword() {
   const email = document.getElementById('forgotEmail').value.trim();
   if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
