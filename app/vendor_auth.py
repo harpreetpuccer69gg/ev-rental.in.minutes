@@ -95,6 +95,24 @@ def send_email(to_list, subject, body):
             print(f'Email error: {e}')
     threading.Thread(target=_send, daemon=True).start()
 
+def send_email_now(to_list, subject, body):
+    if not SMTP_USER or not SMTP_PASS:
+        print(f'[EMAIL NOT CONFIGURED] To: {to_list} | {subject}')
+        return False
+    try:
+        msg = MIMEText(body)
+        msg['Subject'] = subject
+        msg['From'] = SMTP_USER
+        msg['To'] = ', '.join(to_list)
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465) as s:
+            s.login(SMTP_USER, SMTP_PASS)
+            s.sendmail(SMTP_USER, to_list, msg.as_string())
+        print(f'[EMAIL OK] To: {to_list}')
+        return True
+    except Exception as e:
+        print(f'[EMAIL ERROR] {e}')
+        return False
+
 
 def register_vendor(email: str, password: str, vendor_name: str, phone: str):
     auth = load_auth()
@@ -275,11 +293,13 @@ def request_password_reset(email: str):
     }
     token = jwt.encode(payload, SECRET, algorithm='HS256')
     reset_link = f'https://ev-rental-in-minutes.onrender.com/vendor?reset={token}'
-    send_email([vendor['email']],
+    sent = send_email_now([vendor['email']],
         'EV Assist Vendor - Password Reset',
         f"Hello {vendor.get('vendor_name', 'Vendor')},\n\nWe received a request to reset your vendor account password.\n\nReset your password here:\n{reset_link}\n\nThis link expires in 30 minutes. If you did not request this, please ignore this email."
     )
-    return {'ok': True, 'msg': 'If this email is registered, a password reset link has been sent.'}
+    if not sent:
+        return {'ok': False, 'msg': 'Reset email could not be sent. Please contact the administrator.'}
+    return {'ok': True, 'msg': 'Password reset link sent. Please check your email.'}
 
 
 def reset_vendor_password(token: str, new_password: str):
