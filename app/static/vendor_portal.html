@@ -353,6 +353,30 @@ function showMsg(id, msg, type) {
   el.className = 'msg ' + type;
 }
 
+async function doLogin() {
+  const email = document.getElementById('loginEmail').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  if (!email || !pass) return showMsg('loginMsg', 'Please fill all fields', 'error');
+  const btn = document.getElementById('loginBtn');
+  btn.innerText = 'Logging in...'; btn.disabled = true;
+  try {
+    const res = await fetch('/vendor/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass})});
+    const d = await res.json();
+    if (d.ok) {
+      token = d.token;
+      vendorName = d.vendor_name;
+      localStorage.setItem('vendor_token', token);
+      localStorage.setItem('vendor_name', vendorName);
+      showDashboard();
+    } else {
+      showMsg('loginMsg', d.msg, 'error');
+    }
+  } catch(e) {
+    showMsg('loginMsg', 'Server error. Please try again.', 'error');
+  }
+  btn.innerText = 'Login →'; btn.disabled = false;
+}
+
 async function doForgotPassword() {
   const email = document.getElementById('forgotEmail').value.trim();
   if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
@@ -384,6 +408,24 @@ async function doResetPassword() {
     showMsg('resetMsg', 'Server error. Please try again.', 'error');
   }
   btn.disabled = false; btn.innerText = 'Update Password →';
+}
+
+async function doRegister() {
+  const name = document.getElementById('regName').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const phone = document.getElementById('regPhone').value.trim();
+  const pass = document.getElementById('regPass').value;
+  const pass2 = document.getElementById('regPass2').value;
+  if (!name || !email || !pass) return showMsg('regMsg', 'Please fill all fields', 'error');
+  if (pass !== pass2) return showMsg('regMsg', 'Passwords do not match', 'error');
+  if (pass.length < 8) return showMsg('regMsg', 'Password must be at least 8 characters', 'error');
+  try {
+    const res = await fetch('/vendor/register', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass, vendor_name: name, phone})});
+    const d = await res.json();
+    showMsg('regMsg', d.msg, d.ok ? 'success' : 'error');
+  } catch(e) {
+    showMsg('regMsg', 'Server error. Please try again.', 'error');
+  }
 }
 
 const resetToken = new URLSearchParams(location.search).get('reset');
