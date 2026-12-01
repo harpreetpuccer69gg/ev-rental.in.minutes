@@ -387,66 +387,6 @@ if (resetToken) {
   document.getElementById('resetTab').style.display = 'block';
   document.querySelector('.tabs').style.display = 'none';
 }
-
-function switchTab(tab) {
-  document.getElementById('loginTab').style.display = tab === 'login' ? 'block' : 'none';
-  document.getElementById('forgotTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'none';
-  document.getElementById('registerTab').style.display = tab === 'register' ? 'block' : 'none';
-  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', (i === 0) === (tab === 'login')));
-}
-
-function showForgotPassword() {
-  document.getElementById('loginTab').style.display = 'none';
-  document.getElementById('registerTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'none';
-  document.getElementById('forgotTab').style.display = 'block';
-  document.getElementById('forgotEmail').value = document.getElementById('loginEmail').value.trim();
-}
-
-function backToLogin() { switchTab('login'); }
-
-async function doForgotPassword() {
-  const email = document.getElementById('forgotEmail').value.trim();
-  if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
-  const btn = document.getElementById('forgotBtn');
-  btn.disabled = true; btn.innerText = 'Sending...';
-  try {
-    const res = await fetch('/vendor/forgot-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email})});
-    const d = await res.json();
-    showMsg('forgotMsg', d.msg, d.ok ? 'success' : 'error');
-  } catch(e) {
-    showMsg('forgotMsg', 'Server error. Please try again.', 'error');
-  }
-  btn.disabled = false; btn.innerText = 'Send Reset Link →';
-}
-
-async function doResetPassword() {
-  const pass = document.getElementById('resetPass').value;
-  const pass2 = document.getElementById('resetPass2').value;
-  if (pass.length < 8) return showMsg('resetMsg', 'Password must be at least 8 characters', 'error');
-  if (pass !== pass2) return showMsg('resetMsg', 'Passwords do not match', 'error');
-  const btn = document.getElementById('resetBtn');
-  btn.disabled = true; btn.innerText = 'Updating...';
-  try {
-    const res = await fetch('/vendor/reset-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:new URLSearchParams(location.search).get('reset'), password:pass})});
-    const d = await res.json();
-    showMsg('resetMsg', d.msg, d.ok ? 'success' : 'error');
-    if (d.ok) setTimeout(() => { history.replaceState({}, '', '/vendor'); switchTab('login'); }, 1500);
-  } catch(e) {
-    showMsg('resetMsg', 'Server error. Please try again.', 'error');
-  }
-  btn.disabled = false; btn.innerText = 'Update Password →';
-}
-
-const resetToken = new URLSearchParams(location.search).get('reset');
-if (resetToken) {
-  document.getElementById('loginTab').style.display = 'none';
-  document.getElementById('registerTab').style.display = 'none';
-  document.getElementById('forgotTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'block';
-  document.querySelector('.tabs').style.display = 'none';
-}
 </script>
 </body>
 </html>
