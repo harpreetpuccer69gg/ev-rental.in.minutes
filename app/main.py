@@ -46,27 +46,32 @@ async def startup_event():
     creds_file = os.getenv("GOOGLE_CREDS_FILE", "credentials.json")
     if not creds_json and not os.path.exists(os.path.join(os.path.dirname(__file__), "..", creds_file)):
         print("⚠️  WARNING: GOOGLE_CREDS_JSON env var not set and credentials.json not found. Leads will NOT be logged!")
-    try:
-        get_cached_sheet()
-        print("✅ Google Sheet connection established at startup")
-    except Exception as e:
-        print(f"❌ Startup sheet connection failed: {type(e).__name__}: {e!r}")
-    # Seed Vendors DB sheet if empty
-    try:
-        from app.sheets_db import load_vendors_db, save_vendors_db
-        existing = load_vendors_db()
-        if not existing:
-            with open(VENDORS_PATH, encoding='utf-8') as f:
-                import json as _json
-                data = _json.load(f)
-            if save_vendors_db(data):
-                print(f"Vendors DB seeded with {len(data)} entries from vendors.json")
+
+    def initialize_background_services():
+        try:
+            get_cached_sheet()
+            print("✅ Google Sheet connection established at startup")
+        except Exception as e:
+            print(f"❌ Startup sheet connection failed: {type(e).__name__}: {e!r}")
+
+        try:
+            from app.sheets_db import load_vendors_db, save_vendors_db
+            existing = load_vendors_db()
+            if not existing:
+                with open(VENDORS_PATH, encoding='utf-8') as f:
+                    import json as _json
+                    data = _json.load(f)
+                if save_vendors_db(data):
+                    print(f"Vendors DB seeded with {len(data)} entries from vendors.json")
+                else:
+                    print("❌ Vendors DB seed failed; data was not saved to Google Sheets")
             else:
-                print("❌ Vendors DB seed failed; data was not saved to Google Sheets")
-        else:
-            print(f"Vendors DB already has {len(existing)} entries")
-    except Exception as e:
-        print(f"Vendors DB seed error: {e}")
+                print(f"Vendors DB already has {len(existing)} entries")
+        except Exception as e:
+            print(f"Vendors DB seed error: {e}")
+
+    loop = asyncio.get_event_loop()
+    loop.run_in_executor(None, initialize_background_services)
 
 
 @app.get("/vendors")
