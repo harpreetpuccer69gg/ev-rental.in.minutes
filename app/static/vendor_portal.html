@@ -120,7 +120,29 @@ label{font-size:11px;font-weight:700;color:#6b7280;margin-bottom:5px;display:blo
       <input class="inp" id="loginEmail" type="email" placeholder="your@email.com"/>
       <label>Password</label>
       <input class="inp" id="loginPass" type="password" placeholder="••••••••"/>
+      <div style="text-align:right;margin:-6px 0 12px;"><button type="button" onclick="showForgotPassword()" style="border:none;background:none;color:#1a6ed8;font-size:13px;font-weight:700;cursor:pointer;padding:4px;">Forgot password?</button></div>
       <button class="btn" id="loginBtn" onclick="doLogin()">Login →</button>
+    </div>
+
+    <!-- FORGOT PASSWORD -->
+    <div id="forgotTab" class="card" style="display:none;">
+      <div class="card-title"><div class="card-title-icon">🔑</div>Reset Password</div>
+      <div id="forgotMsg" class="msg"></div>
+      <label>Email Address</label>
+      <input class="inp" id="forgotEmail" type="email" placeholder="your@email.com"/>
+      <button class="btn" id="forgotBtn" onclick="doForgotPassword()">Send Reset Link →</button>
+      <button type="button" onclick="backToLogin()" style="width:100%;border:none;background:none;color:#002d62;font-size:13px;font-weight:700;cursor:pointer;margin-top:12px;">← Back to login</button>
+    </div>
+
+    <!-- NEW PASSWORD (FROM EMAIL LINK) -->
+    <div id="resetTab" class="card" style="display:none;">
+      <div class="card-title"><div class="card-title-icon">🔒</div>Create New Password</div>
+      <div id="resetMsg" class="msg"></div>
+      <label>New Password</label>
+      <input class="inp" id="resetPass" type="password" placeholder="Min 8 characters"/>
+      <label>Confirm New Password</label>
+      <input class="inp" id="resetPass2" type="password" placeholder="Repeat password"/>
+      <button class="btn" id="resetBtn" onclick="doResetPassword()">Update Password →</button>
     </div>
 
     <!-- REGISTER -->
@@ -308,344 +330,122 @@ if (token) showDashboard();
 
 function switchTab(tab) {
   document.getElementById('loginTab').style.display = tab === 'login' ? 'block' : 'none';
+  document.getElementById('forgotTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'none';
   document.getElementById('registerTab').style.display = tab === 'register' ? 'block' : 'none';
   document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', (i === 0) === (tab === 'login')));
 }
 
-async function doLogin() {
-  const email = document.getElementById('loginEmail').value.trim();
-  const pass = document.getElementById('loginPass').value;
-  if (!email || !pass) return showMsg('loginMsg', 'Please fill all fields', 'error');
-  const btn = document.getElementById('loginBtn');
-  btn.innerText = 'Logging in...'; btn.disabled = true;
+function showForgotPassword() {
+  document.getElementById('loginTab').style.display = 'none';
+  document.getElementById('registerTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'none';
+  document.getElementById('forgotTab').style.display = 'block';
+  document.getElementById('forgotEmail').value = document.getElementById('loginEmail').value.trim();
+}
+
+function backToLogin() { switchTab('login'); }
+
+async function doForgotPassword() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
+  const btn = document.getElementById('forgotBtn');
+  btn.disabled = true; btn.innerText = 'Sending...';
   try {
-    const res = await fetch('/vendor/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass})});
+    const res = await fetch('/vendor/forgot-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email})});
     const d = await res.json();
-    if (d.ok) {
-      token = d.token;
-      vendorName = d.vendor_name;
-      localStorage.setItem('vendor_token', token);
-      localStorage.setItem('vendor_name', vendorName);
-      showDashboard();
-    } else {
-      showMsg('loginMsg', d.msg, 'error');
-    }
+    showMsg('forgotMsg', d.msg, d.ok ? 'success' : 'error');
   } catch(e) {
-    showMsg('loginMsg', 'Server error. Please try again.', 'error');
+    showMsg('forgotMsg', 'Server error. Please try again.', 'error');
   }
-  btn.innerText = 'Login →'; btn.disabled = false;
+  btn.disabled = false; btn.innerText = 'Send Reset Link →';
 }
 
-async function doRegister() {
-  const name = document.getElementById('regName').value.trim();
-  const email = document.getElementById('regEmail').value.trim();
-  const phone = document.getElementById('regPhone').value.trim();
-  const pass = document.getElementById('regPass').value;
-  const pass2 = document.getElementById('regPass2').value;
-  if (!name || !email || !pass) return showMsg('regMsg', 'Please fill all fields', 'error');
-  if (pass !== pass2) return showMsg('regMsg', 'Passwords do not match', 'error');
-  if (pass.length < 8) return showMsg('regMsg', 'Password must be at least 8 characters', 'error');
-  const res = await fetch('/vendor/register', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass, vendor_name: name, phone})});
-  const d = await res.json();
-  showMsg('regMsg', d.msg, d.ok ? 'success' : 'error');
-}
-
-function showDashboard() {
-  document.getElementById('authSection').style.display = 'none';
-  document.getElementById('dashSection').style.display = 'block';
-  document.getElementById('vendorNameHeader').innerText = vendorName;
-  loadListings();
-  loadRequests();
-}
-
-async function loadListings() {
-  const res = await fetch('/vendor/my-listings', {headers: {'Authorization': 'Bearer ' + token}});
-  const d = await res.json();
-  const area = document.getElementById('listingsArea');
-  if (!d.ok || !d.listings.length) { area.innerHTML = '<div style="text-align:center;color:#9e9e9e;padding:20px;">No listings found. Add your first EV!</div>'; return; }
-  area.innerHTML = d.listings.map((v, i) => {
-    const tk = (v.Type||'').toLowerCase().includes('hi') ? 'hi-speed' : (v.Type||'').toLowerCase().includes('low') ? 'low-speed' : 'e-cycle';
-    const bc = tk === 'hi-speed' ? 'badge-hi' : tk === 'low-speed' ? 'badge-lo' : 'badge-ec';
-    const bl = tk === 'hi-speed' ? 'Hi-Speed' : tk === 'low-speed' ? 'Low Speed' : 'E-Cycle';
-    return `<div class="listing-card">
-      <div style="display:flex;align-items:flex-start;gap:10px;">
-        ${v.Image ? `<img src="${v.Image}" style="width:60px;height:50px;object-fit:contain;border-radius:6px;border:1px solid #e0e0e0;flex-shrink:0;"/>` : ''}
-        <div style="flex:1;">
-          <div class="listing-name">${v.Vendor} — ${v.Make||''}</div>
-          <div class="listing-meta">${v.City} | Range: ${v['Range (Km)']||'N/A'} km | ₹${v['Approx Rental/Week']||'N/A'}/week</div>
-          <span class="badge ${bc}">${bl}</span>
-        </div>
-      </div>
-      <div style="margin-top:10px;">
-        <button class="edit-btn" onclick='openEditModal(${JSON.stringify(JSON.stringify(v))})'>✏️ Edit</button>
-        <button class="del-btn" onclick='requestDelete(${JSON.stringify(JSON.stringify(v))})'>🗑 Request Removal</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-async function loadRequests() {
-  const area = document.getElementById('requestsArea');
-  area.innerHTML = '<div style="text-align:center;color:#9e9e9e;padding:20px;">Requests will appear here after submission.</div>';
-}
-
-function safeSet(id, prop, val) {
-  const el = document.getElementById(id);
-  if (el) el[prop] = val;
-}
-function safeStyle(id, prop, val) {
-  const el = document.getElementById(id);
-  if (el) el.style[prop] = val;
-}
-
-function openAddModal() {
-  // Show type selector first
-  document.getElementById('typeNew').style.border = '2px solid #e8ecf4';
-  document.getElementById('typeExisting').style.border = '2px solid #e8ecf4';
-  document.getElementById('existingPickerWrap').style.display = 'none';
-  document.getElementById('typeNewBtn').style.display = 'none';
-  document.getElementById('typeModal').classList.add('show');
-  // Pre-load all vendors for the dropdown
-  fetch('/vendors').then(r=>r.json()).then(vendors=>{
-    const picker = document.getElementById('existingPicker');
-    // Filter by vendor name matching logged-in vendor
-    const mine = vendors.filter(v=>(v.Vendor||'').toLowerCase()===vendorName.toLowerCase());
-    const all = mine.length ? mine : vendors;
-    picker.innerHTML = '<option value="">-- Select EV --</option>' +
-      all.map((v,i)=>`<option value="${i}">${v.Vendor} | ${v.Make||''} | ${v.City}</option>`).join('');
-    picker._vendors = all;
-  });
-}
-
-function selectListingType(type) {
-  document.getElementById('typeNew').style.border = type==='new' ? '2px solid #002d62' : '2px solid #e8ecf4';
-  document.getElementById('typeNew').style.background = type==='new' ? '#eff6ff' : '#fafbff';
-  document.getElementById('typeExisting').style.border = type==='existing' ? '2px solid #002d62' : '2px solid #e8ecf4';
-  document.getElementById('typeExisting').style.background = type==='existing' ? '#eff6ff' : '#fafbff';
-  document.getElementById('existingPickerWrap').style.display = type==='existing' ? 'block' : 'none';
-  document.getElementById('typeNewBtn').style.display = type==='new' ? 'block' : 'none';
-}
-
-function proceedNewEV() {
-  document.getElementById('typeModal').classList.remove('show');
-  _openBlankAddModal();
-}
-
-function loadExistingEV() {
-  const picker = document.getElementById('existingPicker');
-  const idx = picker.value;
-  if (!idx && idx !== 0) return alert('Please select an EV first');
-  const v = picker._vendors[parseInt(idx)];
-  if (!v) return;
-  document.getElementById('typeModal').classList.remove('show');
-  openEditModal(JSON.stringify(v));
-}
-
-function _openBlankAddModal() {
-  safeSet('modalTitle','innerText','Add New EV Listing');
-  safeSet('fEditMode','value','new');
-  safeSet('fCity','value','');
-  safeSet('fMake','value','');
-  safeSet('fRent','value','');
-  safeSet('fRange','value','');
-  safeSet('fDeposit','value','');
-  safeSet('fRefund','value','');
-  safeSet('fSpoc','value','');
-  safeSet('fSpocPhone','value','');
-  safeSet('fImageUrl','value','');
-  safeSet('fImageUrl2','value','');
-  safeSet('fImageUrl3','value','');
-  safeSet('fVideoUrl','value','');
-  [1,2,3].forEach(n => {
-    safeStyle('imgPreview'+n,'display','none');
-    safeStyle('img'+n+'Icon','display','block');
-    safeSet('fImage'+n,'value','');
-  });
-  safeStyle('videoPreview','display','none');
-  safeSet('videoName','innerText','Click to upload video');
-  safeSet('fVideo','value','');
-  safeStyle('imgError','display','none');
-  safeSet('modalMsg','className','msg');
-  const modal = document.getElementById('editModal');
-  if (modal) modal.classList.add('show');
-}
-
-function openEditModal(vStr) {
-  const v = JSON.parse(vStr);
-  document.getElementById('modalTitle').innerText = 'Edit EV Listing';
-  document.getElementById('fEditMode').value = 'edit';
-  document.getElementById('fOriginalData').value = vStr;
-  document.getElementById('fCity').value = v.City || '';
-  document.getElementById('fMake').value = v.Make || '';
-  document.getElementById('fType').value = v.Type || 'Hi-Speed';
-  document.getElementById('fRent').value = v['Approx Rental/Week'] || '';
-  document.getElementById('fRange').value = v['Range (Km)'] || '';
-  document.getElementById('fDeposit').value = v['Security Deposit'] || '';
-  document.getElementById('fRefund').value = v['Refundable Deposit'] || '';
-  document.getElementById('fCharge').value = v['Charging/Swap'] || 'Charging';
-  document.getElementById('fSpoc').value = v.SPOC || '';
-  document.getElementById('fSpocPhone').value = v.Phone || '';
-  document.getElementById('fImageUrl').value = v.Image || '';
-  document.getElementById('fImageUrl2').value = v.Image2 || '';
-  document.getElementById('fImageUrl3').value = v.Image3 || '';
-  document.getElementById('fVideoUrl').value = v.Video || '';
-  [1,2,3].forEach(n => {
-    const key = n===1?'Image':('Image'+n);
-    const img = document.getElementById('imgPreview'+n);
-    const icon = document.getElementById('img'+n+'Icon');
-    if (v[key]) { img.src=v[key]; img.style.display='block'; icon.style.display='none'; }
-    else { img.style.display='none'; icon.style.display='block'; }
-  });
-  if (v.Video) { document.getElementById('videoPreview').src=v.Video; document.getElementById('videoPreview').style.display='block'; document.getElementById('videoName').innerText='Video uploaded'; }
-  else { document.getElementById('videoPreview').style.display='none'; document.getElementById('videoName').innerText='Click to upload video'; }
-  safeSet('modalMsg','className','msg');
-  const modal = document.getElementById('editModal');
-  if (modal) modal.classList.add('show');
-}
-
-function closeModal() { document.getElementById('editModal').classList.remove('show'); }
-
-function previewImg(input, num) {
-  if (!input.files || !input.files[0]) return;
-  const file = input.files[0];
-  if (file.size > 2 * 1024 * 1024) { alert('Image ' + num + ' exceeds 2MB limit'); input.value = ''; return; }
-  const reader = new FileReader();
-  reader.onload = e => {
-    const img = document.getElementById('imgPreview' + num);
-    const icon = document.getElementById('img' + num + 'Icon');
-    img.src = e.target.result;
-    img.style.display = 'block';
-    icon.style.display = 'none';
-  };
-  reader.readAsDataURL(file);
-}
-
-function previewVideo(input) {
-  if (!input.files || !input.files[0]) return;
-  const file = input.files[0];
-  if (file.size > 30 * 1024 * 1024) { alert('Video exceeds 30MB limit'); input.value = ''; return; }
-  const url = URL.createObjectURL(file);
-  const vid = document.getElementById('videoPreview');
-  vid.src = url; vid.style.display = 'block';
-  document.getElementById('videoName').innerText = file.name;
-}
-
-async function submitChange() {
-  const mode = document.getElementById('fEditMode').value;
-  const btn = document.querySelector('#editModal .btn');
-  btn.innerText = 'Submitting...'; btn.disabled = true;
-
-  // Validate 3 images mandatory
-  const img1 = document.getElementById('fImage1');
-  const img2 = document.getElementById('fImage2');
-  const img3 = document.getElementById('fImage3');
-  const existImg1 = document.getElementById('fImageUrl').value;
-  const existImg2 = document.getElementById('fImageUrl2').value;
-  const existImg3 = document.getElementById('fImageUrl3').value;
-  if ((!img1.files || !img1.files[0]) && !existImg1) { document.getElementById('imgError').style.display='block'; btn.innerText='Submit for Approval →'; btn.disabled=false; return; }
-  document.getElementById('imgError').style.display='none';
-
-  const phone = document.getElementById('fSpocPhone').value.trim();
-  if (phone && phone.length !== 10) {
-    showMsg('modalMsg', 'SPOC phone must be exactly 10 digits', 'error');
-    btn.innerText='Submit for Approval →'; btn.disabled=false; return;
+async function doResetPassword() {
+  const pass = document.getElementById('resetPass').value;
+  const pass2 = document.getElementById('resetPass2').value;
+  if (pass.length < 8) return showMsg('resetMsg', 'Password must be at least 8 characters', 'error');
+  if (pass !== pass2) return showMsg('resetMsg', 'Passwords do not match', 'error');
+  const btn = document.getElementById('resetBtn');
+  btn.disabled = true; btn.innerText = 'Updating...';
+  try {
+    const res = await fetch('/vendor/reset-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:new URLSearchParams(location.search).get('reset'), password:pass})});
+    const d = await res.json();
+    showMsg('resetMsg', d.msg, d.ok ? 'success' : 'error');
+    if (d.ok) setTimeout(() => { history.replaceState({}, '', '/vendor'); switchTab('login'); }, 1500);
+  } catch(e) {
+    showMsg('resetMsg', 'Server error. Please try again.', 'error');
   }
-
-  async function uploadFile(fileInput, existingUrl) {
-    if (fileInput.files && fileInput.files[0]) {
-      const fd = new FormData();
-      fd.append('token', token);
-      fd.append('file', fileInput.files[0]);
-      const r = await fetch('/vendor/upload-image', {method:'POST', body: fd});
-      if (r.status === 401) {
-        localStorage.removeItem('vendor_token');
-        localStorage.removeItem('vendor_name');
-        alert('Your session has expired. Please login again.');
-        location.reload();
-        return null;
-      }
-      const d = await r.json();
-      return d.ok ? d.image_url : existingUrl;
-    }
-    return existingUrl;
-  }
-
-  const imageUrl = await uploadFile(img1, existImg1);
-  const imageUrl2 = await uploadFile(img2, existImg2);
-  const imageUrl3 = await uploadFile(img3, existImg3);
-
-  let videoUrl = document.getElementById('fVideoUrl').value;
-  const vidInput = document.getElementById('fVideo');
-  if (vidInput.files && vidInput.files[0]) {
-    const fd = new FormData();
-    fd.append('token', token);
-    fd.append('file', vidInput.files[0]);
-    const r = await fetch('/vendor/upload-image', {method:'POST', body: fd});
-    const d = await r.json();
-    if (d.ok) videoUrl = d.image_url;
-  }
-
-  const payload = {
-    Vendor: vendorName,
-    City: document.getElementById('fCity').value.trim(),
-    Make: document.getElementById('fMake').value.trim(),
-    Type: document.getElementById('fType').value,
-    'Approx Rental/Week': document.getElementById('fRent').value.trim(),
-    'Range (Km)': document.getElementById('fRange').value.trim(),
-    'Security Deposit': document.getElementById('fDeposit').value.trim(),
-    'Refundable Deposit': document.getElementById('fRefund').value.trim(),
-    'Charging/Swap': document.getElementById('fCharge').value,
-    SPOC: document.getElementById('fSpoc').value.trim(),
-    Phone: document.getElementById('fSpocPhone').value.trim(),
-    Image: imageUrl,
-    Image2: imageUrl2,
-    Image3: imageUrl3,
-    Video: videoUrl,
-    Status: 'Live'
-  };
-
-  // For edit mode, store original Vendor+City+Make so backend can find exact entry
-  if (mode === 'edit') {
-    const orig = document.getElementById('fOriginalData').value;
-    if (orig) {
-      try {
-        const origData = JSON.parse(orig);
-        payload._original = {
-          Vendor: origData.Vendor || vendorName,
-          City: origData.City || payload.City,
-          Make: origData.Make || payload.Make
-        };
-        // Keep original Vendor name from marketplace
-        payload.Vendor = origData.Vendor || vendorName;
-      } catch(e) {}
-    }
-  }
-
-  const res = await fetch('/vendor/propose', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({token, type: mode, payload})});
-  const d = await res.json();
-  btn.innerText = 'Submit for Approval →'; btn.disabled = false;
-  showMsg('modalMsg', d.msg, d.ok ? 'success' : 'error');
-  if (d.ok) setTimeout(closeModal, 2000);
+  btn.disabled = false; btn.innerText = 'Update Password →';
 }
 
-async function requestDelete(vStr) {
-  const v = JSON.parse(vStr);
-  if (!confirm(`Request removal of ${v.Make} in ${v.City}?`)) return;
-  const res = await fetch('/vendor/propose', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({token, type: 'delete', payload: v})});
-  const d = await res.json();
-  alert(d.msg);
+const resetToken = new URLSearchParams(location.search).get('reset');
+if (resetToken) {
+  document.getElementById('loginTab').style.display = 'none';
+  document.getElementById('registerTab').style.display = 'none';
+  document.getElementById('forgotTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'block';
+  document.querySelector('.tabs').style.display = 'none';
 }
 
-function doLogout() {
-  localStorage.removeItem('vendor_token');
-  localStorage.removeItem('vendor_name');
-  location.reload();
+function switchTab(tab) {
+  document.getElementById('loginTab').style.display = tab === 'login' ? 'block' : 'none';
+  document.getElementById('forgotTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'none';
+  document.getElementById('registerTab').style.display = tab === 'register' ? 'block' : 'none';
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', (i === 0) === (tab === 'login')));
 }
 
-function showMsg(id, msg, type) {
-  const el = document.getElementById(id);
-  el.innerText = msg;
-  el.className = 'msg ' + type;
+function showForgotPassword() {
+  document.getElementById('loginTab').style.display = 'none';
+  document.getElementById('registerTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'none';
+  document.getElementById('forgotTab').style.display = 'block';
+  document.getElementById('forgotEmail').value = document.getElementById('loginEmail').value.trim();
+}
+
+function backToLogin() { switchTab('login'); }
+
+async function doForgotPassword() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
+  const btn = document.getElementById('forgotBtn');
+  btn.disabled = true; btn.innerText = 'Sending...';
+  try {
+    const res = await fetch('/vendor/forgot-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email})});
+    const d = await res.json();
+    showMsg('forgotMsg', d.msg, d.ok ? 'success' : 'error');
+  } catch(e) {
+    showMsg('forgotMsg', 'Server error. Please try again.', 'error');
+  }
+  btn.disabled = false; btn.innerText = 'Send Reset Link →';
+}
+
+async function doResetPassword() {
+  const pass = document.getElementById('resetPass').value;
+  const pass2 = document.getElementById('resetPass2').value;
+  if (pass.length < 8) return showMsg('resetMsg', 'Password must be at least 8 characters', 'error');
+  if (pass !== pass2) return showMsg('resetMsg', 'Passwords do not match', 'error');
+  const btn = document.getElementById('resetBtn');
+  btn.disabled = true; btn.innerText = 'Updating...';
+  try {
+    const res = await fetch('/vendor/reset-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:new URLSearchParams(location.search).get('reset'), password:pass})});
+    const d = await res.json();
+    showMsg('resetMsg', d.msg, d.ok ? 'success' : 'error');
+    if (d.ok) setTimeout(() => { history.replaceState({}, '', '/vendor'); switchTab('login'); }, 1500);
+  } catch(e) {
+    showMsg('resetMsg', 'Server error. Please try again.', 'error');
+  }
+  btn.disabled = false; btn.innerText = 'Update Password →';
+}
+
+const resetToken = new URLSearchParams(location.search).get('reset');
+if (resetToken) {
+  document.getElementById('loginTab').style.display = 'none';
+  document.getElementById('registerTab').style.display = 'none';
+  document.getElementById('forgotTab').style.display = 'none';
+  document.getElementById('resetTab').style.display = 'block';
+  document.querySelector('.tabs').style.display = 'none';
 }
 </script>
 </body>

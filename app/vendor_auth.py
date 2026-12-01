@@ -257,3 +257,47 @@ def approve_vendor(token: str, vendor_id: str, action: str):
             f'Hi {vendor["vendor_name"]},\n\nYour vendor registration was not approved at this time.\n\n- Flipkart Minutes EV Assist'
         )
     return {'ok': True}
+
+
+def request_password_reset(email: str):
+    email = email.strip().lower()
+    auth = load_auth()
+    vendor = next((v for v in auth if str(v.get('email', '')).lower() == email), None)
+
+    # Always return a generic response to avoid revealing whether an account exists.
+    if not vendor:
+        return {'ok': True, 'msg': 'If this email is registered, a password reset link has been sent.'}
+
+    payload = {
+        'email': vendor['email'],
+        'role': 'vendor-reset',
+        'exp': datetime.utcnow() + timedelta(minutes=30)
+    }
+    token = jwt.encode(payload, SECRET, algorithm='HS256')
+    reset_link = f'https://ev-rental-in-minutes.onrender.com/vendor?reset={token}'
+    send_email([vendor['email']],
+        'EV Assist Vendor - Password Reset',
+        f"Hello {vendor.get('vendor_name', 'Vendor')},\n\nWe received a request to reset your vendor account password.\n\nReset your password here:\n{reset_link}\n\nThis link expires in 30 minutes. If you did not request this, please ignore this email."
+    )
+    return {'ok': True, 'msg': 'If this email is registered, a password reset link has been sent.'}
+
+
+def reset_vendor_password(token: str, new_password: str):
+    if not new_password or len(new_password) < 8:
+        return {'ok': False, 'msg': 'Password must be at least 8 characters'}
+    try:
+        payload = jwt.decode(token, SECRET, algorithms=['HS256'])
+        if payload.get('role') != 'vendor-reset':
+            return {'ok': False, 'msg': 'Invalid reset link'}
+        email = payload.get('email')
+    except Exception:
+        return {'ok': False, 'msg': 'Reset link is invalid or has expired'}
+
+    auth = load_auth()
+    vendor = next((v for v in auth if str(v.get('email', '')).lower() == str(email).lower()), None)
+    if not vendor:
+        return {'ok': False, 'msg': 'Vendor account not found'}
+
+    vendor['password'] = hash_password(new_password)
+    save_auth(auth)
+    return {'ok': True, 'msg': 'Password reset successful. You can now log in.'}

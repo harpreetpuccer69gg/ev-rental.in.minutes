@@ -416,3 +416,24 @@ def bounce():
 @app.head("/")
 def home():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+@app.post("/vendor/forgot-password")
+async def vendor_forgot_password(request: Request):
+    try:
+        from app.vendor_auth import request_password_reset
+        d = await request.json()
+        return JSONResponse(request_password_reset(d.get('email', '')))
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
+
+
+@app.post("/vendor/reset-password")
+async def vendor_reset_password(request: Request):
+    try:
+        from app.vendor_auth import reset_vendor_password
+        d = await request.json()
+        return JSONResponse(reset_vendor_password(d.get('token', ''), d.get('password', '')))
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
