@@ -373,6 +373,356 @@ async function doRegister() {
   }
 }
 
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
+}
+
+function handleExpiredSession() {
+  localStorage.removeItem('vendor_token');
+  localStorage.removeItem('vendor_name');
+  token = '';
+  vendorName = '';
+  document.getElementById('dashSection').style.display = 'none';
+  document.getElementById('authSection').style.display = 'block';
+  switchTab('login');
+  showMsg('loginMsg', 'Your session has expired. Please login again.', 'error');
+}
+
+function showDashboard() {
+  document.getElementById('authSection').style.display = 'none';
+  document.getElementById('dashSection').style.display = 'block';
+  document.getElementById('vendorNameHeader').innerText = vendorName;
+  loadListings();
+  loadRequests();
+}
+
+async function loadListings() {
+  const area = document.getElementById('listingsArea');
+  try {
+    const res = await fetch('/vendor/my-listings', {headers: {'Authorization': 'Bearer ' + token}});
+    const data = await res.json();
+    if (res.status === 401) {
+      handleExpiredSession();
+      return;
+    }
+    if (!res.ok || !data.ok) {
+      area.textContent = data.msg || 'Unable to load your listings.';
+      return;
+    }
+    const listings = Array.isArray(data.listings) ? data.listings : [];
+    if (!listings.length) {
+      area.innerHTML = '<div style="text-align:center;color:#9e9e9e;padding:20px;">No listings found. Add your first EV!</div>';
+      return;
+    }
+    area.innerHTML = listings.map((listing, index) => {
+      const type = String(listing.Type || '').toLowerCase();
+      const badgeClass = type.includes('hi') ? 'badge-hi' : type.includes('low') ? 'badge-lo' : 'badge-ec';
+      const badgeLabel = type.includes('hi') ? 'Hi-Speed' : type.includes('low') ? 'Low Speed' : 'E-Cycle';
+      const image = listing.Image
+        ? `<img src="${escapeHtml(listing.Image)}" alt="" style="width:60px;height:50px;object-fit:contain;border-radius:6px;border:1px solid #e0e0e0;flex-shrink:0;"/>`
+        : '';
+      return `<div class="listing-card">
+        <div style="display:flex;align-items:flex-start;gap:10px;">
+          ${image}
+          <div style="flex:1;">
+            <div class="listing-name">${escapeHtml(listing.Vendor)} — ${escapeHtml(listing.Make || '')}</div>
+            <div class="listing-meta">${escapeHtml(listing.City)} | Range: ${escapeHtml(listing['Range (Km)'] || 'N/A')} km | ₹${escapeHtml(listing['Approx Rental/Week'] || 'N/A')}/week</div>
+            <span class="badge ${badgeClass}">${badgeLabel}</span>
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <button class="edit-btn" data-action="edit" data-index="${index}">✏️ Edit</button>
+          <button class="del-btn" data-action="delete" data-index="${index}">🗑 Request Removal</button>
+        </div>
+      </div>`;
+    }).join('');
+    area.onclick = event => {
+      const button = event.target.closest('button[data-action]');
+      if (!button || !area.contains(button)) return;
+      const listing = listings[Number(button.dataset.index)];
+      if (!listing) return;
+      if (button.dataset.action === 'edit') openEditModal(JSON.stringify(listing));
+      if (button.dataset.action === 'delete') requestDelete(JSON.stringify(listing));
+    };
+  } catch (error) {
+    console.error('Unable to load vendor listings:', error);
+    area.textContent = 'Unable to load your listings. Please try again.';
+  }
+}
+
+async function loadRequests() {
+  document.getElementById('requestsArea').innerHTML =
+    '<div style="text-align:center;color:#9e9e9e;padding:20px;">Requests will appear here after submission.</div>';
+}
+
+function safeSet(id, property, value) {
+  const element = document.getElementById(id);
+  if (element) element[property] = value;
+}
+
+function safeStyle(id, property, value) {
+  const element = document.getElementById(id);
+  if (element) element.style[property] = value;
+}
+
+async function openAddModal() {
+  document.getElementById('typeNew').style.border = '2px solid #e8ecf4';
+  document.getElementById('typeExisting').style.border = '2px solid #e8ecf4';
+  document.getElementById('existingPickerWrap').style.display = 'none';
+  document.getElementById('typeNewBtn').style.display = 'none';
+  document.getElementById('typeModal').classList.add('show');
+  const picker = document.getElementById('existingPicker');
+  try {
+    const res = await fetch('/vendors');
+    if (!res.ok) throw new Error(`Could not load EVs (HTTP ${res.status})`);
+    const vendors = await res.json();
+    const mine = vendors.filter(v => (v.Vendor || '').toLowerCase() === vendorName.toLowerCase());
+    const options = mine.length ? mine : vendors;
+    picker.innerHTML = '<option value="">-- Select EV --</option>' +
+      options.map((v, index) =>
+        `<option value="${index}">${escapeHtml(v.Vendor)} | ${escapeHtml(v.Make || '')} | ${escapeHtml(v.City)}</option>`
+      ).join('');
+    picker._vendors = options;
+  } catch (error) {
+    console.error('Unable to load existing EVs:', error);
+    picker.innerHTML = '<option value="">Unable to load EVs. Please retry.</option>';
+    picker._vendors = [];
+  }
+}
+
+function selectListingType(type) {
+  document.getElementById('typeNew').style.border = type === 'new' ? '2px solid #002d62' : '2px solid #e8ecf4';
+  document.getElementById('typeNew').style.background = type === 'new' ? '#eff6ff' : '#fafbff';
+  document.getElementById('typeExisting').style.border = type === 'existing' ? '2px solid #002d62' : '2px solid #e8ecf4';
+  document.getElementById('typeExisting').style.background = type === 'existing' ? '#eff6ff' : '#fafbff';
+  document.getElementById('existingPickerWrap').style.display = type === 'existing' ? 'block' : 'none';
+  document.getElementById('typeNewBtn').style.display = type === 'new' ? 'block' : 'none';
+}
+
+function proceedNewEV() {
+  document.getElementById('typeModal').classList.remove('show');
+  openBlankAddModal();
+}
+
+function loadExistingEV() {
+  const picker = document.getElementById('existingPicker');
+  const index = picker.value;
+  const listing = picker._vendors && picker._vendors[Number(index)];
+  if (index === '' || !listing) return alert('Please select an EV first');
+  document.getElementById('typeModal').classList.remove('show');
+  openEditModal(JSON.stringify(listing));
+}
+
+function openBlankAddModal() {
+  safeSet('modalTitle', 'innerText', 'Add New EV Listing');
+  safeSet('fEditMode', 'value', 'new');
+  ['fCity', 'fMake', 'fRent', 'fRange', 'fDeposit', 'fRefund', 'fSpoc', 'fSpocPhone',
+    'fImageUrl', 'fImageUrl2', 'fImageUrl3', 'fVideoUrl', 'fOriginalData'].forEach(id => safeSet(id, 'value', ''));
+  [1, 2, 3].forEach(number => {
+    safeStyle(`imgPreview${number}`, 'display', 'none');
+    safeStyle(`img${number}Icon`, 'display', 'block');
+    safeSet(`fImage${number}`, 'value', '');
+  });
+  safeSet('fType', 'value', 'Hi-Speed');
+  safeSet('fCharge', 'value', 'Charging');
+  safeStyle('videoPreview', 'display', 'none');
+  safeSet('videoName', 'innerText', 'Click to upload video');
+  safeSet('fVideo', 'value', '');
+  safeStyle('imgError', 'display', 'none');
+  safeSet('modalMsg', 'className', 'msg');
+  document.getElementById('editModal').classList.add('show');
+}
+
+function openEditModal(listingJson) {
+  const listing = JSON.parse(listingJson);
+  safeSet('modalTitle', 'innerText', 'Edit EV Listing');
+  safeSet('fEditMode', 'value', 'edit');
+  safeSet('fOriginalData', 'value', listingJson);
+  safeSet('fCity', 'value', listing.City || '');
+  safeSet('fMake', 'value', listing.Make || '');
+  safeSet('fType', 'value', listing.Type || 'Hi-Speed');
+  safeSet('fRent', 'value', listing['Approx Rental/Week'] || '');
+  safeSet('fRange', 'value', listing['Range (Km)'] || '');
+  safeSet('fDeposit', 'value', listing['Security Deposit'] || '');
+  safeSet('fRefund', 'value', listing['Refundable Deposit'] || '');
+  safeSet('fCharge', 'value', listing['Charging/Swap'] || 'Charging');
+  safeSet('fSpoc', 'value', listing.SPOC || '');
+  safeSet('fSpocPhone', 'value', listing.Phone || '');
+  safeSet('fImageUrl', 'value', listing.Image || '');
+  safeSet('fImageUrl2', 'value', listing.Image2 || '');
+  safeSet('fImageUrl3', 'value', listing.Image3 || '');
+  safeSet('fVideoUrl', 'value', listing.Video || '');
+  [1, 2, 3].forEach(number => {
+    const key = number === 1 ? 'Image' : `Image${number}`;
+    const preview = document.getElementById(`imgPreview${number}`);
+    const icon = document.getElementById(`img${number}Icon`);
+    if (listing[key]) {
+      preview.src = listing[key];
+      preview.style.display = 'block';
+      icon.style.display = 'none';
+    } else {
+      preview.style.display = 'none';
+      icon.style.display = 'block';
+    }
+  });
+  const video = document.getElementById('videoPreview');
+  video.style.display = listing.Video ? 'block' : 'none';
+  if (listing.Video) video.src = listing.Video;
+  safeSet('videoName', 'innerText', listing.Video ? 'Video uploaded' : 'Click to upload video');
+  safeSet('modalMsg', 'className', 'msg');
+  document.getElementById('editModal').classList.add('show');
+}
+
+function closeModal() {
+  document.getElementById('editModal').classList.remove('show');
+}
+
+function previewImg(input, number) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  if (file.size > 2 * 1024 * 1024) {
+    alert(`Image ${number} exceeds 2MB limit`);
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = event => {
+    document.getElementById(`imgPreview${number}`).src = event.target.result;
+    document.getElementById(`imgPreview${number}`).style.display = 'block';
+    document.getElementById(`img${number}Icon`).style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+}
+
+function previewVideo(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  if (file.size > 30 * 1024 * 1024) {
+    alert('Video exceeds 30MB limit');
+    input.value = '';
+    return;
+  }
+  const video = document.getElementById('videoPreview');
+  video.src = URL.createObjectURL(file);
+  video.style.display = 'block';
+  document.getElementById('videoName').innerText = file.name;
+}
+
+async function submitChange() {
+  const mode = document.getElementById('fEditMode').value;
+  const button = document.querySelector('#editModal .btn');
+  button.innerText = 'Submitting...';
+  button.disabled = true;
+  try {
+    const imageInputs = [1, 2, 3].map(number => document.getElementById(`fImage${number}`));
+    const existingImages = [1, 2, 3].map((_, index) =>
+      document.getElementById(index === 0 ? 'fImageUrl' : `fImageUrl${index + 1}`).value
+    );
+    if ((!imageInputs[0].files || !imageInputs[0].files[0]) && !existingImages[0]) {
+      document.getElementById('imgError').style.display = 'block';
+      return;
+    }
+    document.getElementById('imgError').style.display = 'none';
+
+    const phone = document.getElementById('fSpocPhone').value.trim();
+    if (phone && !/^\d{10}$/.test(phone)) {
+      showMsg('modalMsg', 'SPOC phone must be exactly 10 digits', 'error');
+      return;
+    }
+
+    async function uploadFile(input, existingUrl) {
+      if (!input.files || !input.files[0]) return existingUrl;
+      const formData = new FormData();
+      formData.append('token', token);
+      formData.append('file', input.files[0]);
+      const response = await fetch('/vendor/upload-image', {method: 'POST', body: formData});
+      const data = await response.json();
+      if (response.status === 401) {
+        handleExpiredSession();
+        throw new Error('Your session has expired. Please login again.');
+      }
+      if (!response.ok || !data.ok) throw new Error(data.msg || 'File upload failed.');
+      return data.image_url;
+    }
+
+    const uploadedImages = [];
+    for (let index = 0; index < imageInputs.length; index += 1) {
+      uploadedImages.push(await uploadFile(imageInputs[index], existingImages[index]));
+    }
+    const videoInput = document.getElementById('fVideo');
+    const videoUrl = await uploadFile(videoInput, document.getElementById('fVideoUrl').value);
+    const payload = {
+      Vendor: vendorName,
+      City: document.getElementById('fCity').value.trim(),
+      Make: document.getElementById('fMake').value.trim(),
+      Type: document.getElementById('fType').value,
+      'Approx Rental/Week': document.getElementById('fRent').value.trim(),
+      'Range (Km)': document.getElementById('fRange').value.trim(),
+      'Security Deposit': document.getElementById('fDeposit').value.trim(),
+      'Refundable Deposit': document.getElementById('fRefund').value.trim(),
+      'Charging/Swap': document.getElementById('fCharge').value,
+      SPOC: document.getElementById('fSpoc').value.trim(),
+      Phone: phone,
+      Image: uploadedImages[0],
+      Image2: uploadedImages[1],
+      Image3: uploadedImages[2],
+      Video: videoUrl,
+      Status: 'Live'
+    };
+    if (mode === 'edit') {
+      const original = JSON.parse(document.getElementById('fOriginalData').value || '{}');
+      payload._original = {
+        Vendor: original.Vendor || vendorName,
+        City: original.City || payload.City,
+        Make: original.Make || payload.Make
+      };
+      payload.Vendor = original.Vendor || vendorName;
+    }
+    const response = await fetch('/vendor/propose', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token, type: mode, payload})
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.msg || 'Unable to submit your change.');
+    showMsg('modalMsg', data.msg || 'Submitted for approval.', 'success');
+    setTimeout(closeModal, 2000);
+  } catch (error) {
+    showMsg('modalMsg', error.message || 'Unable to submit your change. Please try again.', 'error');
+  } finally {
+    button.innerText = 'Submit for Approval →';
+    button.disabled = false;
+  }
+}
+
+async function requestDelete(listingJson) {
+  const listing = JSON.parse(listingJson);
+  if (!confirm(`Request removal of ${listing.Make} in ${listing.City}?`)) return;
+  try {
+    const response = await fetch('/vendor/propose', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token, type: 'delete', payload: listing})
+    });
+    const data = await response.json();
+    alert(data.msg || 'Unable to submit the removal request.');
+  } catch (error) {
+    alert('Unable to submit the removal request. Please try again.');
+  }
+}
+
+function doLogout() {
+  localStorage.removeItem('vendor_token');
+  localStorage.removeItem('vendor_name');
+  location.reload();
+}
+
 </script>
 </body>
 </html>
