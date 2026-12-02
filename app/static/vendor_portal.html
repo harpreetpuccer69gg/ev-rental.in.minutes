@@ -120,29 +120,7 @@ label{font-size:11px;font-weight:700;color:#6b7280;margin-bottom:5px;display:blo
       <input class="inp" id="loginEmail" type="email" placeholder="your@email.com"/>
       <label>Password</label>
       <input class="inp" id="loginPass" type="password" placeholder="••••••••"/>
-      <div style="text-align:right;margin:-6px 0 12px;"><button type="button" onclick="showForgotPassword()" style="border:none;background:none;color:#1a6ed8;font-size:13px;font-weight:700;cursor:pointer;padding:4px;">Forgot password?</button></div>
       <button class="btn" id="loginBtn" onclick="doLogin()">Login →</button>
-    </div>
-
-    <!-- FORGOT PASSWORD -->
-    <div id="forgotTab" class="card" style="display:none;">
-      <div class="card-title"><div class="card-title-icon">🔑</div>Reset Password</div>
-      <div id="forgotMsg" class="msg"></div>
-      <label>Email Address</label>
-      <input class="inp" id="forgotEmail" type="email" placeholder="your@email.com"/>
-      <button class="btn" id="forgotBtn" onclick="doForgotPassword()">Send Reset Link →</button>
-      <button type="button" onclick="backToLogin()" style="width:100%;border:none;background:none;color:#002d62;font-size:13px;font-weight:700;cursor:pointer;margin-top:12px;">← Back to login</button>
-    </div>
-
-    <!-- NEW PASSWORD (FROM EMAIL LINK) -->
-    <div id="resetTab" class="card" style="display:none;">
-      <div class="card-title"><div class="card-title-icon">🔒</div>Create New Password</div>
-      <div id="resetMsg" class="msg"></div>
-      <label>New Password</label>
-      <input class="inp" id="resetPass" type="password" placeholder="Min 8 characters"/>
-      <label>Confirm New Password</label>
-      <input class="inp" id="resetPass2" type="password" placeholder="Repeat password"/>
-      <button class="btn" id="resetBtn" onclick="doResetPassword()">Update Password →</button>
     </div>
 
     <!-- REGISTER -->
@@ -155,12 +133,8 @@ label{font-size:11px;font-weight:700;color:#6b7280;margin-bottom:5px;display:blo
       <input class="inp" id="regEmail" type="email" placeholder="your@email.com"/>
       <label>Phone Number</label>
       <input class="inp" id="regPhone" type="tel" placeholder="98765 43210" maxlength="10"/>
-      <label>Password</label>
-      <input class="inp" id="regPass" type="password" placeholder="Min 8 characters"/>
-      <label>Confirm Password</label>
-      <input class="inp" id="regPass2" type="password" placeholder="Repeat password"/>
       <button class="btn" onclick="doRegister()">Submit Registration →</button>
-      <p style="font-size:12px;color:#9ca3af;margin-top:14px;text-align:center;line-height:1.6;">⏳ Registration requires admin approval before login access.</p>
+      <p style="font-size:12px;color:#9ca3af;margin-top:14px;text-align:center;line-height:1.6;">⏳ Registration requires admin approval. The administrator will set your login password.</p>
     </div>
   </div>
 </div>
@@ -330,21 +304,9 @@ if (token) showDashboard();
 
 function switchTab(tab) {
   document.getElementById('loginTab').style.display = tab === 'login' ? 'block' : 'none';
-  document.getElementById('forgotTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'none';
   document.getElementById('registerTab').style.display = tab === 'register' ? 'block' : 'none';
   document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', (i === 0) === (tab === 'login')));
 }
-
-function showForgotPassword() {
-  document.getElementById('loginTab').style.display = 'none';
-  document.getElementById('registerTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'none';
-  document.getElementById('forgotTab').style.display = 'block';
-  document.getElementById('forgotEmail').value = document.getElementById('loginEmail').value.trim();
-}
-
-function backToLogin() { switchTab('login'); }
 
 function showMsg(id, msg, type) {
   const el = document.getElementById(id);
@@ -377,50 +339,13 @@ async function doLogin() {
   btn.innerText = 'Login →'; btn.disabled = false;
 }
 
-async function doForgotPassword() {
-  const email = document.getElementById('forgotEmail').value.trim();
-  if (!email) return showMsg('forgotMsg', 'Please enter your email address', 'error');
-  const btn = document.getElementById('forgotBtn');
-  btn.disabled = true; btn.innerText = 'Sending...';
-  try {
-    const res = await fetch('/vendor/forgot-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email})});
-    const d = await res.json();
-    showMsg('forgotMsg', d.msg, d.ok ? 'success' : 'error');
-  } catch(e) {
-    showMsg('forgotMsg', 'Server error. Please try again.', 'error');
-  }
-  btn.disabled = false; btn.innerText = 'Send Reset Link →';
-}
-
-async function doResetPassword() {
-  const pass = document.getElementById('resetPass').value;
-  const pass2 = document.getElementById('resetPass2').value;
-  if (pass.length < 8) return showMsg('resetMsg', 'Password must be at least 8 characters', 'error');
-  if (pass !== pass2) return showMsg('resetMsg', 'Passwords do not match', 'error');
-  const btn = document.getElementById('resetBtn');
-  btn.disabled = true; btn.innerText = 'Updating...';
-  try {
-    const res = await fetch('/vendor/reset-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:new URLSearchParams(location.search).get('reset'), password:pass})});
-    const d = await res.json();
-    showMsg('resetMsg', d.msg, d.ok ? 'success' : 'error');
-    if (d.ok) setTimeout(() => { history.replaceState({}, '', '/vendor'); switchTab('login'); }, 1500);
-  } catch(e) {
-    showMsg('resetMsg', 'Server error. Please try again.', 'error');
-  }
-  btn.disabled = false; btn.innerText = 'Update Password →';
-}
-
 async function doRegister() {
   const name = document.getElementById('regName').value.trim();
   const email = document.getElementById('regEmail').value.trim();
   const phone = document.getElementById('regPhone').value.trim();
-  const pass = document.getElementById('regPass').value;
-  const pass2 = document.getElementById('regPass2').value;
-  if (!name || !email || !pass) return showMsg('regMsg', 'Please fill all fields', 'error');
-  if (pass !== pass2) return showMsg('regMsg', 'Passwords do not match', 'error');
-  if (pass.length < 8) return showMsg('regMsg', 'Password must be at least 8 characters', 'error');
+  if (!name || !email) return showMsg('regMsg', 'Please fill all required fields', 'error');
   try {
-    const res = await fetch('/vendor/register', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass, vendor_name: name, phone})});
+    const res = await fetch('/vendor/register', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, vendor_name: name, phone})});
     const d = await res.json();
     showMsg('regMsg', d.msg, d.ok ? 'success' : 'error');
   } catch(e) {
@@ -428,14 +353,6 @@ async function doRegister() {
   }
 }
 
-const resetToken = new URLSearchParams(location.search).get('reset');
-if (resetToken) {
-  document.getElementById('loginTab').style.display = 'none';
-  document.getElementById('registerTab').style.display = 'none';
-  document.getElementById('forgotTab').style.display = 'none';
-  document.getElementById('resetTab').style.display = 'block';
-  document.querySelector('.tabs').style.display = 'none';
-}
 </script>
 </body>
 </html>

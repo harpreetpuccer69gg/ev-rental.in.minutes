@@ -114,14 +114,15 @@ def send_email_now(to_list, subject, body):
         return False
 
 
-def register_vendor(email: str, password: str, vendor_name: str, phone: str):
+def register_vendor(email: str, vendor_name: str, phone: str):
     auth = load_auth()
     if any(v['email'] == email for v in auth):
         return {'ok': False, 'msg': 'Email already registered'}
     entry = {
         'id': f'v_{len(auth)+1}',
         'email': email,
-        'password': hash_password(password),
+        # Admin assigns the initial password after reviewing the registration.
+        'password': '',
         'vendor_name': vendor_name,
         'phone': phone,
         'status': 'pending',
@@ -133,7 +134,7 @@ def register_vendor(email: str, password: str, vendor_name: str, phone: str):
         f'New Vendor Registration: {vendor_name}',
         f'New vendor registration request:\n\nName: {vendor_name}\nEmail: {email}\nPhone: {phone}\n\nPlease review at: https://ev-rental-in-minutes.onrender.com/admin'
     )
-    return {'ok': True, 'msg': 'Registration submitted. Awaiting admin approval.'}
+    return {'ok': True, 'msg': 'Registration submitted. Awaiting admin approval and password setup.'}
 
 
 def login_vendor(email: str, password: str):
@@ -141,12 +142,18 @@ def login_vendor(email: str, password: str):
     vendor = next((v for v in auth if v['email'] == email), None)
     if not vendor:
         return {'ok': False, 'msg': 'Email not found'}
-    if not verify_password(password, vendor['password']):
-        return {'ok': False, 'msg': 'Incorrect password'}
     if vendor['status'] == 'pending':
         return {'ok': False, 'msg': 'Your account is pending admin approval'}
     if vendor['status'] == 'rejected':
         return {'ok': False, 'msg': 'Your account has been rejected'}
+    if not vendor.get('password'):
+        return {'ok': False, 'msg': 'Password not set. Please contact the administrator.'}
+    try:
+        password_matches = verify_password(password, vendor['password'])
+    except (ValueError, TypeError):
+        password_matches = False
+    if not password_matches:
+        return {'ok': False, 'msg': 'Incorrect password'}
     token = create_token(email, 'vendor')
     return {'ok': True, 'token': token, 'vendor_name': vendor['vendor_name'], 'vendor_id': vendor['id']}
 
@@ -277,47 +284,24 @@ def approve_vendor(token: str, vendor_id: str, action: str):
     return {'ok': True}
 
 
-def request_password_reset(email: str):
-    email = email.strip().lower()
-    auth = load_auth()
-    vendor = next((v for v in auth if str(v.get('email', '')).lower() == email), None)
-
-    # Always return a generic response to avoid revealing whether an account exists.
-    if not vendor:
-        return {'ok': True, 'msg': 'If this email is registered, a password reset link has been sent.'}
-
-    payload = {
-        'email': vendor['email'],
-        'role': 'vendor-reset',
-        'exp': datetime.utcnow() + timedelta(minutes=30)
-    }
-    token = jwt.encode(payload, SECRET, algorithm='HS256')
-    reset_link = f'https://ev-rental-in-minutes.onrender.com/vendor?reset={token}'
-    sent = send_email_now([vendor['email']],
-        'EV Assist Vendor - Password Reset',
-        f"Hello {vendor.get('vendor_name', 'Vendor')},\n\nWe received a request to reset your vendor account password.\n\nReset your password here:\n{reset_link}\n\nThis link expires in 30 minutes. If you did not request this, please ignore this email."
-    )
-    if not sent:
-        return {'ok': False, 'msg': 'Reset email could not be sent. Please contact the administrator.'}
-    return {'ok': True, 'msg': 'Password reset link sent. Please check your email.'}
-
-
-def reset_vendor_password(token: str, new_password: str):
-    if not new_password or len(new_password) < 8:
+def set_vendor_password(token: str, vendor_id: str, new_password: str):
+    user = decode_token(token)
+    if not user or user.get('role') != 'admin':
+        return {'ok': False, 'msg': 'Unauthorized'}
+    if not isinstance(new_password, str) or len(new_password) < 8:
         return {'ok': False, 'msg': 'Password must be at least 8 characters'}
-    try:
-        payload = jwt.decode(token, SECRET, algorithms=['HS256'])
-        if payload.get('role') != 'vendor-reset':
-            return {'ok': False, 'msg': 'Invalid reset link'}
-        email = payload.get('email')
-    except Exception:
-        return {'ok': False, 'msg': 'Reset link is invalid or has expired'}
+    if len(new_password.encode('utf-8')) > 72:
+        return {'ok': False, 'msg': 'Password must be no more than 72 UTF-8 bytes'}
 
     auth = load_auth()
-    vendor = next((v for v in auth if str(v.get('email', '')).lower() == str(email).lower()), None)
+    vendor = next((v for v in auth if v.get('id') == vendor_id), None)
     if not vendor:
-        return {'ok': False, 'msg': 'Vendor account not found'}
+        return {'ok': False, 'msg': 'Vendor not found'}
 
     vendor['password'] = hash_password(new_password)
     save_auth(auth)
-    return {'ok': True, 'msg': 'Password reset successful. You can now log in.'}
+    send_email([vendor['email']],
+        'Your EV Assist vendor password was updated',
+        f"Hi {vendor.get('vendor_name', 'Vendor')},\n\nAn administrator updated the password for your EV Assist account. Please contact your administrator through your usual channel to receive your login details.\n\n- Flipkart Minutes EV Assist"
+    )
+    return {'ok': True, 'msg': 'Password updated. Share the new password with the vendor through a secure channel.'}

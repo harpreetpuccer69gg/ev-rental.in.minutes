@@ -148,6 +148,7 @@ async function loadPending() {
 
   const changes = d.changes || [];
   const allVendorRegs = (d.vendors || []);
+  renderVendorAccounts(allVendorRegs);
   const vendors = allVendorRegs.filter(v => v.status === 'pending');
   const pending = changes.filter(c => c.status === 'pending');
   const history = changes.filter(c => c.status !== 'pending');
@@ -260,14 +261,68 @@ async function reviewVendor(id, action) {
   loadPending();
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function renderVendorAccounts(accounts) {
+  const area = document.getElementById('vendorAccountsArea');
+  if (!accounts.length) {
+    area.innerHTML = '<div style="text-align:center;color:#9e9e9e;padding:30px;">No vendor accounts yet.</div>';
+    return;
+  }
+  area.innerHTML = accounts.map(v => `
+    <div class="vendor-card" style="display:block;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div class="vendor-name">${escapeHtml(v.vendor_name)}</div>
+          <div style="color:#52525b;font-size:12px;margin-top:4px;">${escapeHtml(v.email)} | ${escapeHtml(v.phone || 'No phone')}</div>
+        </div>
+        <span class="status-badge ${v.status === 'approved' ? 'status-approved' : v.status === 'rejected' ? 'status-rejected' : 'status-pending'}">${escapeHtml(v.status || 'pending')}</span>
+      </div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e8eaf0;">
+        <div style="font-size:12px;color:#52525b;margin-bottom:8px;">${v.password_set ? 'Set a new password to reset access.' : 'No password assigned yet. Set the initial password here.'}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input class="note-inp" type="password" id="vendorPass_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="New password (8–72 characters)" style="flex:1;min-width:190px;"/>
+          <input class="note-inp" type="password" id="vendorPassConfirm_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Confirm password" style="flex:1;min-width:170px;"/>
+          <button class="approve-btn" onclick="setVendorPassword('${escapeHtml(v.id)}')">${v.password_set ? 'Reset Password' : 'Set Password'}</button>
+        </div>
+        <div style="font-size:11px;color:#9ca3af;margin-top:7px;">The password is stored as a secure hash, never shown again. Share it with the vendor through a secure channel.</div>
+      </div>
+    </div>`).join('');
+}
+
+async function setVendorPassword(id) {
+  const password = document.getElementById('vendorPass_' + id).value;
+  const confirmation = document.getElementById('vendorPassConfirm_' + id).value;
+  if (password.length < 8) return showToast('Password must be at least 8 characters.', 'error');
+  if (new TextEncoder().encode(password).length > 72) return showToast('Password must be no more than 72 UTF-8 bytes.', 'error');
+  if (password !== confirmation) return showToast('Passwords do not match.', 'error');
+  if (!confirm('Set or reset this vendor password? The existing password will stop working.')) return;
+  const res = await fetch('/admin/vendor-password', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: adminToken, vendor_id: id, password})
+  });
+  const d = await res.json();
+  showToast(d.msg || (d.ok ? 'Password updated.' : 'Unable to update password.'), d.ok ? 'success' : 'error');
+  if (d.ok) {
+    document.getElementById('vendorPass_' + id).value = '';
+    document.getElementById('vendorPassConfirm_' + id).value = '';
+    loadPending();
+  }
+}
+
 let allVendors = [];
 
 function switchTab(tab) {
-  ['changes','vendors','manage','history'].forEach(t => {
+  ['changes','vendors','accounts','manage','history'].forEach(t => {
     document.getElementById(t+'Tab').style.display = t === tab ? 'block' : 'none';
   });
   document.querySelectorAll('.tab').forEach((t, i) => {
-    t.classList.toggle('active', ['changes','vendors','manage','history'][i] === tab);
+    t.classList.toggle('active', ['changes','vendors','accounts','manage','history'][i] === tab);
   });
   if (tab === 'manage') loadVendors();
 }
@@ -622,6 +677,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <div class="tabs">
       <button class="tab active" onclick="switchTab('changes')">⏳ Change Requests</button>
       <button class="tab" onclick="switchTab('vendors')">🏪 Vendor Approvals</button>
+      <button class="tab" onclick="switchTab('accounts')">🔐 Vendor Accounts & Passwords</button>
       <button class="tab" onclick="switchTab('manage')">⚙️ Manage Vendors</button>
       <button class="tab" onclick="switchTab('history')">📜 History</button>
     </div>
@@ -634,6 +690,15 @@ document.addEventListener('DOMContentLoaded', function() {
     <!-- Vendor Approvals -->
     <div id="vendorsTab" style="display:none;">
       <div id="vendorsArea"><div style="text-align:center;color:#9ca3af;padding:40px;font-size:14px;">Loading...</div></div>
+    </div>
+
+    <!-- Vendor Account Password Management -->
+    <div id="accountsTab" style="display:none;">
+      <div class="card">
+        <div class="card-title">🔐 Vendor Account Passwords</div>
+        <p style="font-size:12px;color:#6b7280;line-height:1.6;margin:-8px 0 16px;">Administrators assign initial passwords and handle resets here. Passwords cannot be viewed after saving; share new credentials with vendors through a secure channel.</p>
+        <div id="vendorAccountsArea"><div style="text-align:center;color:#9ca3af;padding:30px;">Loading accounts...</div></div>
+      </div>
     </div>
 
     <!-- History -->

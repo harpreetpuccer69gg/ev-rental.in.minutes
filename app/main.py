@@ -133,7 +133,7 @@ async def vendor_register(request: Request):
     try:
         from app.vendor_auth import register_vendor
         d = await request.json()
-        return JSONResponse(register_vendor(d['email'], d['password'], d['vendor_name'], d.get('phone','')))
+        return JSONResponse(register_vendor(d['email'], d['vendor_name'], d.get('phone','')))
     except Exception as e:
         import traceback; traceback.print_exc()
         return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
@@ -241,6 +241,18 @@ async def admin_approve_vendor(request: Request):
     d = await request.json()
     return JSONResponse(approve_vendor(d['token'], d['vendor_id'], d['action']))
 
+@app.post("/admin/vendor-password")
+async def admin_set_vendor_password(request: Request):
+    try:
+        from app.vendor_auth import set_vendor_password
+        d = await request.json()
+        return JSONResponse(set_vendor_password(
+            d.get('token', ''), d.get('vendor_id', ''), d.get('password', '')
+        ))
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
+
 @app.get("/admin/pending")
 async def get_pending(request: Request):
     try:
@@ -250,7 +262,13 @@ async def get_pending(request: Request):
         user = decode_token(token)
         if not user or user.get('role') != 'admin':
             return JSONResponse({'ok': False}, status_code=401)
-        return JSONResponse({'changes': load_pending(), 'vendors': load_auth()})
+        vendors = load_auth()
+        safe_vendors = [
+            {**{key: value for key, value in vendor.items() if key != 'password'},
+             'password_set': bool(vendor.get('password'))}
+            for vendor in vendors
+        ]
+        return JSONResponse({'changes': load_pending(), 'vendors': safe_vendors})
     except Exception as e:
         import traceback; traceback.print_exc()
         return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
@@ -421,24 +439,5 @@ def bounce():
 @app.head("/")
 def home():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+# Vendor password setup and recovery are handled by the protected admin endpoint.
 
-@app.post("/vendor/forgot-password")
-async def vendor_forgot_password(request: Request):
-    try:
-        from app.vendor_auth import request_password_reset
-        d = await request.json()
-        return JSONResponse(request_password_reset(d.get('email', '')))
-    except Exception as e:
-        import traceback; traceback.print_exc()
-        return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
-
-
-@app.post("/vendor/reset-password")
-async def vendor_reset_password(request: Request):
-    try:
-        from app.vendor_auth import reset_vendor_password
-        d = await request.json()
-        return JSONResponse(reset_vendor_password(d.get('token', ''), d.get('password', '')))
-    except Exception as e:
-        import traceback; traceback.print_exc()
-        return JSONResponse({'ok': False, 'msg': str(e)}, status_code=500)
