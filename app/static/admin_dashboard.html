@@ -267,6 +267,8 @@ function escapeHtml(value) {
   })[char]);
 }
 
+const vendorPasswordValues = new Map();
+
 function renderVendorAccounts(accounts) {
   const area = document.getElementById('vendorAccountsArea');
   if (!accounts.length) {
@@ -286,18 +288,66 @@ function renderVendorAccounts(accounts) {
         <div style="font-size:12px;color:#52525b;margin-bottom:8px;">${v.password_set ? 'Set a new password to reset access.' : 'No password assigned yet. Set the initial password here.'}</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <div style="position:relative;flex:1;min-width:190px;">
-            <input class="note-inp" type="password" id="vendorPass_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="New password (8–72 characters)" style="width:100%;padding-right:42px;"/>
-            <button type="button" aria-label="Show new password" title="Show password" onclick="togglePasswordVisibility('vendorPass_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
+            <input class="note-inp" type="password" id="vendorPass_${escapeHtml(v.id)}" data-vendor-password-id="${escapeHtml(v.id)}" data-vendor-password-field="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="New password (8–72 characters)" style="width:100%;padding-right:42px;"/>
+            <button type="button" id="vendorPassToggle_${escapeHtml(v.id)}" aria-label="Show new password" title="Show password" onclick="togglePasswordVisibility('vendorPass_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
           </div>
           <div style="position:relative;flex:1;min-width:170px;">
-            <input class="note-inp" type="password" id="vendorPassConfirm_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Confirm password" style="width:100%;padding-right:42px;"/>
-            <button type="button" aria-label="Show password confirmation" title="Show password" onclick="togglePasswordVisibility('vendorPassConfirm_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
+            <input class="note-inp" type="password" id="vendorPassConfirm_${escapeHtml(v.id)}" data-vendor-password-id="${escapeHtml(v.id)}" data-vendor-password-field="confirmation" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Confirm password" style="width:100%;padding-right:42px;"/>
+            <button type="button" id="vendorPassConfirmToggle_${escapeHtml(v.id)}" aria-label="Show password confirmation" title="Show password" onclick="togglePasswordVisibility('vendorPassConfirm_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
           </div>
           <button class="approve-btn" onclick="setVendorPassword('${escapeHtml(v.id)}')">${v.password_set ? 'Reset Password' : 'Set Password'}</button>
+          <button type="button" class="approve-btn" onclick="clearVendorPasswordFields('${escapeHtml(v.id)}')" style="background:#6b7280;">Clear</button>
         </div>
-        <div style="font-size:11px;color:#9ca3af;margin-top:7px;">The password is stored as a secure hash, never shown again. Share it with the vendor through a secure channel.</div>
+        <div style="font-size:11px;color:#9ca3af;margin-top:7px;">The server stores only a secure hash. The password stays on this page until you clear it or leave. Share it with the vendor through a secure channel.</div>
       </div>
     </div>`).join('');
+  area.oninput = event => {
+    const input = event.target;
+    const id = input.dataset.vendorPasswordId;
+    const field = input.dataset.vendorPasswordField;
+    if (!id || !field) return;
+    const values = vendorPasswordValues.get(id) || {};
+    values[field] = input.value;
+    vendorPasswordValues.set(id, values);
+  };
+  accounts.forEach(vendor => {
+    const values = vendorPasswordValues.get(String(vendor.id));
+    if (!values) return;
+    const password = document.getElementById('vendorPass_' + vendor.id);
+    const confirmation = document.getElementById('vendorPassConfirm_' + vendor.id);
+    const passwordVisible = values.passwordVisible === true;
+    const confirmationVisible = values.confirmationVisible === true;
+    if (password) {
+      password.value = values.password || '';
+      password.type = passwordVisible ? 'text' : 'password';
+    }
+    if (confirmation) {
+      confirmation.value = values.confirmation || '';
+      confirmation.type = confirmationVisible ? 'text' : 'password';
+    }
+    setVendorPasswordToggleState('vendorPassToggle_' + vendor.id, passwordVisible, 'new password');
+    setVendorPasswordToggleState('vendorPassConfirmToggle_' + vendor.id, confirmationVisible, 'password confirmation');
+  });
+}
+
+function setVendorPasswordToggleState(buttonId, visible, label) {
+  const button = document.getElementById(buttonId);
+  if (!button) return;
+  button.innerText = visible ? '🙈' : '👁';
+  button.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} ${label}`);
+  button.title = `${visible ? 'Hide' : 'Show'} password`;
+}
+
+function clearVendorPasswordFields(id) {
+  vendorPasswordValues.delete(String(id));
+  const password = document.getElementById('vendorPass_' + id);
+  const confirmation = document.getElementById('vendorPassConfirm_' + id);
+  if (password) password.value = '';
+  if (confirmation) confirmation.value = '';
+  if (password) password.type = 'password';
+  if (confirmation) confirmation.type = 'password';
+  setVendorPasswordToggleState('vendorPassToggle_' + id, false, 'new password');
+  setVendorPasswordToggleState('vendorPassConfirmToggle_' + id, false, 'password confirmation');
 }
 
 async function setVendorPassword(id) {
@@ -315,8 +365,7 @@ async function setVendorPassword(id) {
   const d = await res.json();
   showToast(d.msg || (d.ok ? 'Password updated.' : 'Unable to update password.'), d.ok ? 'success' : 'error');
   if (d.ok) {
-    document.getElementById('vendorPass_' + id).value = '';
-    document.getElementById('vendorPassConfirm_' + id).value = '';
+    vendorPasswordValues.set(String(id), {password, confirmation});
     loadPending();
   }
 }
@@ -587,6 +636,13 @@ function togglePasswordVisibility(inputId, button) {
   button.innerText = visible ? '🙈' : '👁';
   button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
   button.title = visible ? 'Hide password' : 'Show password';
+  var vendorId = input.dataset.vendorPasswordId;
+  var field = input.dataset.vendorPasswordField;
+  if (vendorId && field) {
+    var values = vendorPasswordValues.get(vendorId) || {};
+    values[field + 'Visible'] = visible;
+    vendorPasswordValues.set(vendorId, values);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
