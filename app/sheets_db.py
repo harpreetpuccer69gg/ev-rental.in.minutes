@@ -54,12 +54,14 @@ def load_auth() -> list:
         print(f"[sheets_db] load_auth error: {e}")
         return _load_local_auth()
 
-def save_auth(data: list):
+def save_auth(data: list) -> bool:
     try:
         _write_all("Vendor Auth", data)
+        return True
     except Exception as e:
         print(f"[sheets_db] save_auth error: {e}")
         _save_local_auth(data)
+        return False
 
 # ── Pending Changes ───────────────────────────────────────────────────────────
 

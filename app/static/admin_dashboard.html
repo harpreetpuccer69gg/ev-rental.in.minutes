@@ -285,8 +285,14 @@ function renderVendorAccounts(accounts) {
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e8eaf0;">
         <div style="font-size:12px;color:#52525b;margin-bottom:8px;">${v.password_set ? 'Set a new password to reset access.' : 'No password assigned yet. Set the initial password here.'}</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <input class="note-inp" type="password" id="vendorPass_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="New password (8–72 characters)" style="flex:1;min-width:190px;"/>
-          <input class="note-inp" type="password" id="vendorPassConfirm_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Confirm password" style="flex:1;min-width:170px;"/>
+          <div style="position:relative;flex:1;min-width:190px;">
+            <input class="note-inp" type="password" id="vendorPass_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="New password (8–72 characters)" style="width:100%;padding-right:42px;"/>
+            <button type="button" aria-label="Show new password" title="Show password" onclick="togglePasswordVisibility('vendorPass_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
+          </div>
+          <div style="position:relative;flex:1;min-width:170px;">
+            <input class="note-inp" type="password" id="vendorPassConfirm_${escapeHtml(v.id)}" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Confirm password" style="width:100%;padding-right:42px;"/>
+            <button type="button" aria-label="Show password confirmation" title="Show password" onclick="togglePasswordVisibility('vendorPassConfirm_${escapeHtml(v.id)}', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;">👁</button>
+          </div>
           <button class="approve-btn" onclick="setVendorPassword('${escapeHtml(v.id)}')">${v.password_set ? 'Reset Password' : 'Set Password'}</button>
         </div>
         <div style="font-size:11px;color:#9ca3af;margin-top:7px;">The password is stored as a secure hash, never shown again. Share it with the vendor through a secure channel.</div>
@@ -574,6 +580,15 @@ function showMsg(id, msg, type) {
   el.className = 'msg ' + type;
 }
 
+function togglePasswordVisibility(inputId, button) {
+  var input = document.getElementById(inputId);
+  var visible = input.type === 'password';
+  input.type = visible ? 'text' : 'password';
+  button.innerText = visible ? '🙈' : '👁';
+  button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+  button.title = visible ? 'Hide password' : 'Show password';
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   // Login
   var lb = document.getElementById('loginBtn');
@@ -582,9 +597,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Toggle password
   var tp = document.getElementById('togglePwdBtn');
   if (tp) tp.addEventListener('click', function() {
-    var inp = document.getElementById('adminPass');
-    if (inp.type === 'password') { inp.type = 'text'; this.innerText = '🙈'; }
-    else { inp.type = 'password'; this.innerText = '👁'; }
+    togglePasswordVisibility('adminPass', this);
   });
 
   // Enter key on password

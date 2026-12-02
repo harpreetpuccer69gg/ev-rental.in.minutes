@@ -138,18 +138,31 @@ def register_vendor(email: str, vendor_name: str, phone: str):
 
 
 def login_vendor(email: str, password: str):
+    if not isinstance(email, str) or not isinstance(password, str):
+        return {'ok': False, 'msg': 'Please enter a valid email and password'}
+
     auth = load_auth()
-    vendor = next((v for v in auth if v['email'] == email), None)
+    normalized_email = email.strip().lower()
+    vendor = next((
+        v for v in auth
+        if isinstance(v, dict)
+        and isinstance(v.get('email'), str)
+        and v['email'].strip().lower() == normalized_email
+    ), None)
     if not vendor:
         return {'ok': False, 'msg': 'Email not found'}
-    if vendor['status'] == 'pending':
+    status = vendor.get('status')
+    if status == 'pending':
         return {'ok': False, 'msg': 'Your account is pending admin approval'}
-    if vendor['status'] == 'rejected':
+    if status == 'rejected':
         return {'ok': False, 'msg': 'Your account has been rejected'}
-    if not vendor.get('password'):
+    if status != 'approved':
+        return {'ok': False, 'msg': 'Account status is unavailable. Please contact the administrator.'}
+    password_hash = vendor.get('password')
+    if not isinstance(password_hash, str) or not password_hash:
         return {'ok': False, 'msg': 'Password not set. Please contact the administrator.'}
     try:
-        password_matches = verify_password(password, vendor['password'])
+        password_matches = verify_password(password, password_hash)
     except (ValueError, TypeError):
         password_matches = False
     if not password_matches:
@@ -299,7 +312,11 @@ def set_vendor_password(token: str, vendor_id: str, new_password: str):
         return {'ok': False, 'msg': 'Vendor not found'}
 
     vendor['password'] = hash_password(new_password)
-    save_auth(auth)
+    if not save_auth(auth):
+        return {
+            'ok': False,
+            'msg': 'Password update could not be confirmed in the shared account store. Please retry before using the new password.'
+        }
     send_email([vendor['email']],
         'Your EV Assist vendor password was updated',
         f"Hi {vendor.get('vendor_name', 'Vendor')},\n\nAn administrator updated the password for your EV Assist account. Please contact your administrator through your usual channel to receive your login details.\n\n- Flipkart Minutes EV Assist"

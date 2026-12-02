@@ -33,6 +33,9 @@ body{font-family:'Inter',sans-serif;background:linear-gradient(135deg,#f0f4ff 0%
 /* INPUTS */
 .inp{width:100%;border:1.5px solid #e8ecf4;border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:12px;font-weight:500;background:#fafbff;color:#1a1a2e;transition:all 0.2s;font-family:'Inter',sans-serif;}
 .inp:focus{outline:none;border-color:#002d62;background:#fff;box-shadow:0 0 0 3px rgba(0,45,98,0.08);}
+.password-field{position:relative;}
+.password-field .inp{padding-right:48px;}
+.password-toggle{position:absolute;right:12px;top:12px;background:none;border:0;color:#526174;cursor:pointer;font-size:17px;line-height:1;padding:4px;}
 select.inp{background:#fafbff;cursor:pointer;}
 label{font-size:11px;font-weight:700;color:#6b7280;margin-bottom:5px;display:block;text-transform:uppercase;letter-spacing:0.5px;}
 
@@ -119,7 +122,10 @@ label{font-size:11px;font-weight:700;color:#6b7280;margin-bottom:5px;display:blo
       <label>Email Address</label>
       <input class="inp" id="loginEmail" type="email" placeholder="your@email.com"/>
       <label>Password</label>
-      <input class="inp" id="loginPass" type="password" placeholder="••••••••"/>
+      <div class="password-field">
+        <input class="inp" id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password"/>
+        <button class="password-toggle" type="button" aria-label="Show password" title="Show password" onclick="togglePasswordVisibility('loginPass', this)">👁</button>
+      </div>
       <button class="btn" id="loginBtn" onclick="doLogin()">Login →</button>
     </div>
 
@@ -315,6 +321,15 @@ function showMsg(id, msg, type) {
   el.className = 'msg ' + type;
 }
 
+function togglePasswordVisibility(inputId, button) {
+  const input = document.getElementById(inputId);
+  const visible = input.type === 'password';
+  input.type = visible ? 'text' : 'password';
+  button.innerText = visible ? '🙈' : '👁';
+  button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+  button.title = visible ? 'Hide password' : 'Show password';
+}
+
 async function doLogin() {
   const email = document.getElementById('loginEmail').value.trim();
   const pass = document.getElementById('loginPass').value;
@@ -323,7 +338,12 @@ async function doLogin() {
   btn.innerText = 'Logging in...'; btn.disabled = true;
   try {
     const res = await fetch('/vendor/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({email, password: pass})});
-    const d = await res.json();
+    let d;
+    try {
+      d = await res.json();
+    } catch (e) {
+      throw new Error(`Server returned an unexpected response (HTTP ${res.status}). Please try again.`);
+    }
     if (d.ok) {
       token = d.token;
       vendorName = d.vendor_name;
@@ -334,7 +354,7 @@ async function doLogin() {
       showMsg('loginMsg', d.msg, 'error');
     }
   } catch(e) {
-    showMsg('loginMsg', 'Server error. Please try again.', 'error');
+    showMsg('loginMsg', e.message || 'Unable to reach the server. Please try again.', 'error');
   }
   btn.innerText = 'Login →'; btn.disabled = false;
 }
